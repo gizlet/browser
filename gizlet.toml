@@ -45,9 +45,24 @@ action = "Reload the page"
 actions = { zh-CN = "刷新页面" }
 
 [[controls]]
+button = "l"
+action = "Page up, or zoom out with L2"
+actions = { zh-CN = "向上翻页，L2 缩小页面" }
+
+[[controls]]
+button = "r"
+action = "Page down, or zoom in with R2"
+actions = { zh-CN = "向下翻页，R2 放大页面" }
+
+[[controls]]
 button = "start"
 action = "Go forward"
 actions = { zh-CN = "前进到下一页" }
+
+[[controls]]
+button = "select"
+action = "Reset zoom"
+actions = { zh-CN = "重置缩放" }
 
 [[packages]]
 target = "aarch64-unknown-linux-gnu"

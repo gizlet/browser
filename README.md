@@ -27,7 +27,15 @@ The keyboard has a row of `https://`, `www.`, `.com`, `.cn`, `/` and `:`, a symb
 
 ## Build and install
 
-On ARM64 Linux, install `mmdebstrap`, `squashfs-tools`, `debian-archive-keyring` and Python 3.11 or newer. Run `sudo ./scripts/package.sh` to build, run the headless smoke test, and write the `.gzl` under `dist/`. The build uses a dated Debian snapshot for WPE 2.54.3 and the application runtime. It generates the package's `manifest.json` from [`gizlet.toml`](gizlet.toml), following the [Gizlet format](https://github.com/gizlet/gizlet/blob/main/docs/gizlet-toml.md).
+`scripts/dev.sh` runs every project command:
+
+| Command | Does |
+| --- | --- |
+| `./scripts/dev.sh test` | Checks the scripts, generates `manifest.json`, and checks `ui/overlay.js` with Node.js when it is installed. Runs on any host with Python 3.11 or newer; set `PYTHON` to choose the interpreter. |
+| `./scripts/dev.sh package` | Builds, runs the headless smoke test, and writes the `.gzl` under `dist/`. `build` does the same. |
+| `./scripts/dev.sh run` | Not available: Browser runs only on Gizlet OS. |
+
+To package, use ARM64 Linux with sudo, and install `mmdebstrap`, `squashfs-tools`, `debian-archive-keyring` and Python 3.11 or newer. The build uses a dated Debian snapshot for WPE 2.54.3 and the application runtime. It generates the package's `manifest.json` from [`gizlet.toml`](gizlet.toml), following the [Gizlet format](https://github.com/gizlet/gizlet/blob/main/docs/gizlet-toml.md).
 
 Copy the package to the device, then install it with `gizlet install /tmp/io.gizlet.browser-0.1.2-aarch64-unknown-linux-gnu-lite.gzl`. Open Browser in the Launcher.
 
@@ -48,3 +56,7 @@ also starts a release.
 ## Redistribution
 
 The runtime includes Debian package copyright notices under `usr/share/doc`. Provide matching Debian sources from the snapshot in `scripts/package.sh` when distributing `.gzl` builds.
+
+## License
+
+Browser's own code is released under the [MIT License](LICENSE). The packaged runtime's Debian components keep their own licenses, as the Redistribution section describes.
