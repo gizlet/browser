@@ -838,7 +838,8 @@ static gboolean smoke_check_input(void)
         return FALSE;
     }
 
-    gizlet_input *custom = gizlet_input_new_mapping("{\"version\":1,\"gamepad\":{\"a\":[\"south\"]}}", 1);
+    gizlet_input *custom = gizlet_input_new_mapping(
+        "{\"version\":1,\"gamepad\":{\"a\":[\"south\"],\"b\":[\"east\"]}}", 1);
     if (!custom) {
         g_printerr("Smoke test failed: custom gizlet_input_new_mapping returned NULL\n");
         return FALSE;
