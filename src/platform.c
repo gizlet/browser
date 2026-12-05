@@ -1,11 +1,8 @@
-#include <errno.h>
 #include <stdarg.h>
-#include <fcntl.h>
 #include <glib-unix.h>
-#include <libevdev/libevdev.h>
 #include <libsoup/soup.h>
+#include <linux/input-event-codes.h>
 #include <math.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <unistd.h>
@@ -13,6 +10,8 @@
 #include <wpe/headless/wpe-headless.h>
 #include <wpe/webkit.h>
 #include <wpe/wpe-platform.h>
+
+#include "gizlet_device_input.h"
 
 #define START "gizlet://start/"
 #define WORLD "gizlet"
@@ -30,33 +29,32 @@
 #define MEMORY_LIMIT_MB 420
 #define LOAD_PROGRESS_HOLD_US (400 * G_TIME_SPAN_MILLISECOND)
 
-enum Button {
-    BUTTON_NONE, BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_RIGHT, BUTTON_A, BUTTON_B, BUTTON_X,
-    BUTTON_Y, BUTTON_L1, BUTTON_R1, BUTTON_L2, BUTTON_R2, BUTTON_SELECT, BUTTON_START
+static const char *const button_names[GIZLET_INPUT_BUTTONS] = {
+    [GIZLET_INPUT_UP] = "up",
+    [GIZLET_INPUT_DOWN] = "down",
+    [GIZLET_INPUT_LEFT] = "left",
+    [GIZLET_INPUT_RIGHT] = "right",
+    [GIZLET_INPUT_A] = "a",
+    [GIZLET_INPUT_B] = "b",
+    [GIZLET_INPUT_X] = "x",
+    [GIZLET_INPUT_Y] = "y",
+    [GIZLET_INPUT_L1] = "l1",
+    [GIZLET_INPUT_R1] = "r1",
+    [GIZLET_INPUT_L2] = "l2",
+    [GIZLET_INPUT_R2] = "r2",
+    [GIZLET_INPUT_SELECT] = "select",
+    [GIZLET_INPUT_START] = "start",
 };
-
-static const char *const button_names[] = {
-    NULL, "up", "down", "left", "right", "a", "b", "x", "y", "l1", "r1", "l2", "r2", "select", "start"
-};
-
-extern int browser_button(uint16_t code, bool swap);
 
 typedef struct Browser Browser;
-
-typedef struct {
-    Browser *browser;
-    struct libevdev *device;
-    guint source;
-    uint16_t hat[2];
-} Pad;
 
 struct Browser {
     GMainLoop *loop;
     WebKitWebView *web;
     WPEView *view;
     const char *page;
-    GPtrArray *pads;
-    double stick[4];
+    gizlet_input *input;
+    uint32_t buttons;
     double pointer_x;
     double pointer_y;
     gint64 scroll_started_at;
@@ -64,10 +62,8 @@ struct Browser {
     gint64 load_finished_at;
     guint tick;
     guint repeat;
-    uint16_t repeat_code;
-    enum Button repeat_button;
+    enum gizlet_input_button repeat_button;
     gboolean keyboard;
-    gboolean swap;
     gboolean chinese;
     gboolean smoke;
     guint smoke_port;
@@ -388,40 +384,43 @@ static void open_address_screen(Browser *browser)
     webkit_web_view_load_uri(browser->web, target);
 }
 
-static void press(Browser *browser, enum Button button)
+static void press(Browser *browser, enum gizlet_input_button button)
 {
     sync_view(browser);
-    if (button == BUTTON_NONE)
+    if ((unsigned)button >= GIZLET_INPUT_BUTTONS || !button_names[button])
         return;
     if (browser->keyboard) {
         overlay_call(browser, "button('%s')", button_names[button]);
         return;
     }
     switch (button) {
-    case BUTTON_UP: move_pointer(browser, 0, -DPAD_POINTER_STEP); break;
-    case BUTTON_DOWN: move_pointer(browser, 0, DPAD_POINTER_STEP); break;
-    case BUTTON_LEFT: move_pointer(browser, -DPAD_POINTER_STEP, 0); break;
-    case BUTTON_RIGHT: move_pointer(browser, DPAD_POINTER_STEP, 0); break;
-    case BUTTON_A: click(browser); break;
-    case BUTTON_B: go_back(browser); break;
-    case BUTTON_X: open_address_screen(browser); break;
-    case BUTTON_Y: webkit_web_view_reload(browser->web); break;
-    case BUTTON_L1: key(browser, WPE_KEY_Page_Up, KEY_PAGEUP, 0); break;
-    case BUTTON_R1: key(browser, WPE_KEY_Page_Down, KEY_PAGEDOWN, 0); break;
-    case BUTTON_L2: zoom(browser, -1); break;
-    case BUTTON_R2: zoom(browser, 1); break;
-    case BUTTON_SELECT: zoom(browser, 0); break;
-    case BUTTON_START: webkit_web_view_go_forward(browser->web); break;
-    case BUTTON_NONE: break;
+    case GIZLET_INPUT_UP: move_pointer(browser, 0, -DPAD_POINTER_STEP); break;
+    case GIZLET_INPUT_DOWN: move_pointer(browser, 0, DPAD_POINTER_STEP); break;
+    case GIZLET_INPUT_LEFT: move_pointer(browser, -DPAD_POINTER_STEP, 0); break;
+    case GIZLET_INPUT_RIGHT: move_pointer(browser, DPAD_POINTER_STEP, 0); break;
+    case GIZLET_INPUT_A: click(browser); break;
+    case GIZLET_INPUT_B: go_back(browser); break;
+    case GIZLET_INPUT_X: open_address_screen(browser); break;
+    case GIZLET_INPUT_Y: webkit_web_view_reload(browser->web); break;
+    case GIZLET_INPUT_L1: key(browser, WPE_KEY_Page_Up, KEY_PAGEUP, 0); break;
+    case GIZLET_INPUT_R1: key(browser, WPE_KEY_Page_Down, KEY_PAGEDOWN, 0); break;
+    case GIZLET_INPUT_L2: zoom(browser, -1); break;
+    case GIZLET_INPUT_R2: zoom(browser, 1); break;
+    case GIZLET_INPUT_SELECT: zoom(browser, 0); break;
+    case GIZLET_INPUT_START: webkit_web_view_go_forward(browser->web); break;
+    case GIZLET_INPUT_L3:
+    case GIZLET_INPUT_R3:
+    case GIZLET_INPUT_BUTTONS:
+        break;
     }
 }
 
-static gboolean repeats(Browser *browser, enum Button button)
+static gboolean repeats(Browser *browser, enum gizlet_input_button button)
 {
     switch (button) {
-    case BUTTON_UP: case BUTTON_DOWN: case BUTTON_LEFT: case BUTTON_RIGHT:
+    case GIZLET_INPUT_UP: case GIZLET_INPUT_DOWN: case GIZLET_INPUT_LEFT: case GIZLET_INPUT_RIGHT:
         return TRUE;
-    case BUTTON_B: case BUTTON_L1: case BUTTON_R1:
+    case GIZLET_INPUT_B: case GIZLET_INPUT_L1: case GIZLET_INPUT_R1:
         return browser->keyboard;
     default:
         return FALSE;
@@ -431,7 +430,6 @@ static gboolean repeats(Browser *browser, enum Button button)
 static void stop_repeat(Browser *browser)
 {
     g_clear_handle_id(&browser->repeat, g_source_remove);
-    browser->repeat_code = 0;
 }
 
 static gboolean repeat_again(gpointer data)
@@ -449,163 +447,53 @@ static gboolean repeat_begin(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-static void button_event(Browser *browser, uint16_t code, int value)
+static void apply_input_state(Browser *browser, const gizlet_input_state *state, gint64 now_us)
 {
-    enum Button button = browser_button(code, browser->swap);
-    if (button == BUTTON_NONE)
-        return;
-    if (value == 1) {
+    if (browser->repeat && !(state->buttons & (1u << browser->repeat_button)))
+        stop_repeat(browser);
+
+    uint32_t pressed = state->presses | (state->buttons & ~browser->buttons);
+    browser->buttons = state->buttons;
+
+    for (unsigned index = 0; index < GIZLET_INPUT_BUTTONS; ++index) {
+        if (!(pressed & (1u << index)) || !button_names[index])
+            continue;
+        enum gizlet_input_button button = (enum gizlet_input_button)index;
         stop_repeat(browser);
         press(browser, button);
-        if (repeats(browser, button)) {
-            browser->repeat_code = code;
+        if (repeats(browser, button) && (state->buttons & (1u << index))) {
             browser->repeat_button = button;
             browser->repeat = g_timeout_add(REPEAT_DELAY_MS, repeat_begin, browser);
         }
-    } else if (value == 0 && code == browser->repeat_code) {
-        stop_repeat(browser);
     }
-}
 
-static gboolean tick(gpointer data)
-{
-    Browser *browser = data;
     double seconds = TICK_MS / 1000.0;
-    gboolean active = FALSE;
-    double lx = browser->stick[0], ly = browser->stick[1];
-    double rx = browser->stick[2], ry = browser->stick[3];
+    double lx = state->sticks[0], ly = state->sticks[1];
+    double rx = state->sticks[2], ry = state->sticks[3];
     double left = hypot(lx, ly);
     if (left > 0 && !browser->keyboard) {
-        double speed = 70 + 830 * pow(MIN(1, left), 2.2);
+        double speed = 70 + 830 * pow(MIN(1.0, left), 2.2);
         move_pointer(browser, lx / left * speed * seconds, ly / left * speed * seconds);
-        active = TRUE;
     }
     if ((rx || ry) && !browser->keyboard) {
-        gint64 now = g_get_monotonic_time();
         if (!browser->scroll_started_at)
-            browser->scroll_started_at = now;
-        double held_seconds = (now - browser->scroll_started_at) / (double)G_USEC_PER_SEC;
+            browser->scroll_started_at = now_us;
+        double held_seconds = (now_us - browser->scroll_started_at) / (double)G_USEC_PER_SEC;
         scroll_stick(browser, rx, ry, seconds, held_seconds);
-        active = TRUE;
     } else if (browser->scroll_started_at) {
         scroll(browser, 0, 0, TRUE);
         browser->scroll_started_at = 0;
     }
-    if (active)
-        return G_SOURCE_CONTINUE;
-    browser->tick = 0;
-    return G_SOURCE_REMOVE;
 }
 
-static double axis_value(struct libevdev *device, unsigned code, int value)
+static gboolean input_tick(gpointer data)
 {
-    const struct input_absinfo *info = libevdev_get_abs_info(device, code);
-    if (!info || info->maximum <= info->minimum)
-        return 0;
-    double middle = (info->maximum + info->minimum) / 2.0;
-    double half = (info->maximum - info->minimum) / 2.0;
-    double dead = MAX(info->flat, half * 0.18);
-    double offset = value - middle;
-    if (fabs(offset) <= dead)
-        return 0;
-    return copysign(MIN(1.0, (fabs(offset) - dead) / (half - dead)), offset);
-}
-
-static void axis_event(Pad *pad, uint16_t code, int value)
-{
-    Browser *browser = pad->browser;
-    if (code == ABS_HAT0X || code == ABS_HAT0Y) {
-        guint index = code == ABS_HAT0Y;
-        if (pad->hat[index])
-            button_event(browser, pad->hat[index], 0);
-        pad->hat[index] = value ? (uint16_t)(index ? (value < 0 ? 0x220 : 0x221) : (value < 0 ? 0x222 : 0x223)) : 0;
-        if (pad->hat[index])
-            button_event(browser, pad->hat[index], 1);
-        return;
-    }
-    int slot = code == ABS_X ? 0 : code == ABS_Y ? 1 : code == ABS_RX ? 2 : code == ABS_RY ? 3 : -1;
-    if (slot < 0)
-        return;
-    browser->stick[slot] = axis_value(pad->device, code, value);
-    if (!browser->tick && (browser->stick[0] || browser->stick[1] || browser->stick[2] || browser->stick[3]))
-        browser->tick = g_timeout_add(TICK_MS, tick, browser);
-}
-
-static void pad_lost(Pad *pad)
-{
-    Browser *browser = pad->browser;
-    pad->source = 0;
-    stop_repeat(browser);
-    memset(pad->hat, 0, sizeof(pad->hat));
-    memset(browser->stick, 0, sizeof(browser->stick));
-}
-
-static gboolean pad_ready(int fd, GIOCondition condition, gpointer data)
-{
-    (void)fd;
-    Pad *pad = data;
-    if (condition & (G_IO_ERR | G_IO_HUP | G_IO_NVAL)) {
-        pad_lost(pad);
-        return G_SOURCE_REMOVE;
-    }
-    unsigned flags = LIBEVDEV_READ_FLAG_NORMAL;
-    struct input_event event;
-    int status;
-    while ((status = libevdev_next_event(pad->device, flags, &event)) >= 0) {
-        if (status == LIBEVDEV_READ_STATUS_SYNC)
-            flags = LIBEVDEV_READ_FLAG_SYNC;
-        if (event.type == EV_KEY)
-            button_event(pad->browser, event.code, event.value);
-        else if (event.type == EV_ABS)
-            axis_event(pad, event.code, event.value);
-    }
-    if (status != -EAGAIN) {
-        pad_lost(pad);
-        return G_SOURCE_REMOVE;
-    }
+    Browser *browser = data;
+    gint64 now_us = g_get_monotonic_time();
+    gizlet_input_state state;
+    gizlet_input_read(browser->input, now_us / (double)G_USEC_PER_SEC, browser->keyboard ? 1 : 0, &state);
+    apply_input_state(browser, &state, now_us);
     return G_SOURCE_CONTINUE;
-}
-
-static void close_pad(gpointer data)
-{
-    Pad *pad = data;
-    if (pad->source)
-        g_source_remove(pad->source);
-    close(libevdev_get_fd(pad->device));
-    libevdev_free(pad->device);
-    g_free(pad);
-}
-
-static void open_pads(Browser *browser)
-{
-    GDir *directory = g_dir_open("/dev/input", 0, NULL);
-    if (!directory)
-        return;
-    const char *name;
-    while ((name = g_dir_read_name(directory))) {
-        if (!g_str_has_prefix(name, "event"))
-            continue;
-        g_autofree char *path = g_build_filename("/dev/input", name, NULL);
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0)
-            continue;
-        struct libevdev *device = NULL;
-        if (libevdev_new_from_fd(fd, &device) != 0) {
-            close(fd);
-            continue;
-        }
-        if (!libevdev_has_event_code(device, EV_KEY, BTN_SOUTH)) {
-            libevdev_free(device);
-            close(fd);
-            continue;
-        }
-        Pad *pad = g_new0(Pad, 1);
-        pad->browser = browser;
-        pad->device = device;
-        pad->source = g_unix_fd_add(fd, G_IO_IN | G_IO_ERR | G_IO_HUP, pad_ready, pad);
-        g_ptr_array_add(browser->pads, pad);
-    }
-    g_dir_close(directory);
 }
 
 static void script_message(WebKitUserContentManager *manager, JSCValue *value, Browser *browser)
@@ -781,14 +669,14 @@ static void smoke_act(Browser *browser)
         overlay_call(browser, "type('http://127.0.0.1:%u/first'), gizlet.button('start')", browser->smoke_port);
         break;
     case 2: move_pointer(browser, 64 - browser->pointer_x, 44 - browser->pointer_y); break;
-    case 3: case 11: press(browser, BUTTON_A); break;
+    case 3: case 11: press(browser, GIZLET_INPUT_A); break;
     case 4:
-        press(browser, BUTTON_DOWN);
-        press(browser, BUTTON_RIGHT);
+        press(browser, GIZLET_INPUT_DOWN);
+        press(browser, GIZLET_INPUT_RIGHT);
         break;
     case 5:
-        press(browser, BUTTON_UP);
-        press(browser, BUTTON_LEFT);
+        press(browser, GIZLET_INPUT_UP);
+        press(browser, GIZLET_INPUT_LEFT);
         overlay(browser, "scrollTo(400, 500)");
         break;
     case 6: scroll_stick(browser, 0, 0.45, 0.14, SCROLL_RAMP_SECONDS); break;
@@ -799,16 +687,16 @@ static void smoke_act(Browser *browser)
     case 12: overlay_call(browser, "type('hi'), gizlet.button('select')"); break;
     case 13:
         move_pointer(browser, 100 - browser->pointer_x, 230 - browser->pointer_y);
-        press(browser, BUTTON_A);
+        press(browser, GIZLET_INPUT_A);
         break;
     case 14: overlay_call(browser, "type('ok')"); break;
     case 15: overlay_call(browser, "button('select')"); break;
-    case 16: press(browser, BUTTON_X); break;
+    case 16: press(browser, GIZLET_INPUT_X); break;
     case 17:
         overlay_call(browser, "type('http://localhost:%u/second'), gizlet.button('start')", browser->smoke_port);
         break;
-    case 19: press(browser, BUTTON_B); break;
-    case 20: press(browser, BUTTON_Y); break;
+    case 19: press(browser, GIZLET_INPUT_B); break;
+    case 20: press(browser, GIZLET_INPUT_Y); break;
     case 21: set_zoom(browser, 2.0); break;
     }
     if (!smoke_navigates(browser->smoke_step))
@@ -889,6 +777,85 @@ static void smoke_response(SoupServer *server, SoupServerMessage *message, const
     }
 }
 
+static gboolean smoke_check_input(void)
+{
+    const char *version = gizlet_input_version();
+    if (!version || strlen(version) < 5) {
+        g_printerr("Smoke test failed: unexpected gizlet_input_version\n");
+        return FALSE;
+    }
+    gizlet_input *live = gizlet_input_new();
+    if (!live) {
+        g_printerr("Smoke test failed: gizlet_input_new returned NULL\n");
+        return FALSE;
+    }
+    gizlet_input_state state;
+    gizlet_input_read(live, 0.0, 0, &state);
+    gizlet_input_read(live, 0.0, 1, &state);
+    gizlet_input_free(live);
+
+    int east = gizlet_input_position_index("east");
+    int south = gizlet_input_position_index("south");
+    if (east < 0 || east >= 17 || south < 0 || south >= 17) {
+        g_printerr("Smoke test failed: missing controller button positions\n");
+        return FALSE;
+    }
+
+    gizlet_input_pad pad;
+    memset(&pad, 0, sizeof(pad));
+    pad.buttons[east] = 1;
+    pad.axes[0] = 1.0f;
+    pad.axes[5] = 0.8f;
+
+    gizlet_input *defaults = gizlet_input_new_mapping(NULL, 0);
+    if (!defaults) {
+        g_printerr("Smoke test failed: gizlet_input_new_mapping returned NULL\n");
+        return FALSE;
+    }
+    gizlet_input_resolve(defaults, 0, 0, &pad, 1, NULL, &state);
+    if (state.buttons != ((1u << GIZLET_INPUT_A) | (1u << GIZLET_INPUT_R2))
+        || state.sticks[0] < 0.99f || state.triggers[1] < 0.79f) {
+        gizlet_input_free(defaults);
+        g_printerr("Smoke test failed: default controller mapping mismatch (buttons=0x%x)\n", state.buttons);
+        return FALSE;
+    }
+    gizlet_input_resolve(defaults, 0, 0, NULL, 0, &pad, &state);
+    gizlet_input_free(defaults);
+    if (state.buttons != 0 || !(state.presses & (1u << GIZLET_INPUT_A))) {
+        g_printerr("Smoke test failed: tap press resolution mismatch\n");
+        return FALSE;
+    }
+
+    gizlet_input *swapped = gizlet_input_new_mapping(NULL, 1);
+    if (!swapped) {
+        g_printerr("Smoke test failed: swapped gizlet_input_new_mapping returned NULL\n");
+        return FALSE;
+    }
+    gizlet_input_resolve(swapped, 0, 0, &pad, 1, NULL, &state);
+    gizlet_input_free(swapped);
+    if (state.buttons != ((1u << GIZLET_INPUT_B) | (1u << GIZLET_INPUT_R2))) {
+        g_printerr("Smoke test failed: swapped A/B controller mapping mismatch (buttons=0x%x)\n", state.buttons);
+        return FALSE;
+    }
+
+    gizlet_input *custom = gizlet_input_new_mapping("{\"version\":1,\"gamepad\":{\"a\":[\"south\"]}}", 1);
+    if (!custom) {
+        g_printerr("Smoke test failed: custom gizlet_input_new_mapping returned NULL\n");
+        return FALSE;
+    }
+    memset(&pad, 0, sizeof(pad));
+    pad.buttons[south] = 1;
+    gizlet_input_resolve(custom, 0, 0, &pad, 1, NULL, &state);
+    gizlet_input_free(custom);
+    if (state.buttons != (1u << GIZLET_INPUT_A)) {
+        g_printerr("Smoke test failed: custom JSON mapping mismatch (buttons=0x%x)\n", state.buttons);
+        return FALSE;
+    }
+
+    g_print("ok input gizlet-device-input %s\n", version);
+    return TRUE;
+}
+
 static void configure(WebKitSettings *settings)
 {
     webkit_settings_set_enable_media(settings, FALSE);
@@ -906,6 +873,8 @@ int browser_run(const char *page, const char *overlay_source, const char *addres
         g_printerr("Gizlet Browser must run as a non-root user\n");
         return 1;
     }
+    if (smoke && !smoke_check_input())
+        return 1;
     g_setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1", FALSE);
     g_autoptr(WPEDisplay) display = smoke ? wpe_display_headless_new() : wpe_display_drm_new();
     g_autoptr(GError) display_error = NULL;
@@ -931,10 +900,9 @@ int browser_run(const char *page, const char *overlay_source, const char *addres
     webkit_user_content_manager_register_script_message_handler(content, "gizlet", WORLD);
     g_autoptr(WebKitWebView) web = g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "web-context", context,
         "network-session", session, "user-content-manager", content, NULL);
-    g_autoptr(GPtrArray) pads = g_ptr_array_new_with_free_func(close_pad);
     g_autoptr(SoupServer) server = NULL;
-    Browser browser = { .loop = loop, .web = web, .page = page, .pads = pads, .smoke = smoke, .status = smoke, .pointer_x = -1,
-        .chinese = chinese, .swap = g_strcmp0(g_getenv("GIZLET_SWAP_AB"), "1") == 0 };
+    Browser browser = { .loop = loop, .web = web, .page = page, .smoke = smoke, .status = smoke, .pointer_x = -1,
+        .chinese = chinese };
     if (smoke) {
         server = soup_server_new(NULL, NULL);
         g_autoptr(GError) error = NULL;
@@ -946,6 +914,15 @@ int browser_run(const char *page, const char *overlay_source, const char *addres
         browser.smoke_port = g_uri_get_port(uris->data);
         g_slist_free_full(uris, (GDestroyNotify)g_uri_unref);
         soup_server_add_handler(server, NULL, smoke_response, &browser, NULL);
+    } else {
+        browser.input = gizlet_input_new();
+        if (!browser.input) {
+            g_printerr("Cannot initialize gizlet-device-input\n");
+            return 1;
+        }
+        gizlet_input_state initial;
+        gizlet_input_read(browser.input, g_get_monotonic_time() / (double)G_USEC_PER_SEC, 0, &initial);
+        browser.buttons = initial.buttons;
     }
     webkit_web_context_register_uri_scheme(context, "gizlet", serve_start, &browser, NULL);
     configure(webkit_web_view_get_settings(web));
@@ -962,7 +939,7 @@ int browser_run(const char *page, const char *overlay_source, const char *addres
         g_signal_connect(web, "load-changed", G_CALLBACK(smoke_loaded), &browser);
         sources[2] = g_timeout_add_seconds(90, quit_loop, loop);
     } else {
-        open_pads(&browser);
+        browser.tick = g_timeout_add(TICK_MS, input_tick, &browser);
     }
     g_autofree char *target = *address ? web_address(address) : NULL;
     webkit_web_view_load_uri(web, target ? target : START);
@@ -977,7 +954,8 @@ int browser_run(const char *page, const char *overlay_source, const char *addres
         smoke_resume_response(&browser);
     }
     stop_repeat(&browser);
-    g_ptr_array_set_size(pads, 0);
+    gizlet_input_free(browser.input);
+    browser.input = NULL;
     g_signal_handlers_disconnect_by_data(content, &browser);
     g_signal_handlers_disconnect_by_data(web, &browser);
     if (browser.view)
