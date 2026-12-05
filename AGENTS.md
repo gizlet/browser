@@ -16,7 +16,7 @@ Run these from the repository root. `./scripts/dev.sh test` must pass before eac
 ## Gizlet rules
 
 - `gizlet.toml` describes the app for the Store and devices, as the [format specification](https://github.com/gizlet/gizlet/blob/main/docs/gizlet-toml.md) defines. Keep `id` and the package target compatible with released versions. Keep `[[controls]]` in step with the README's control table.
-- A changed `version` on `main` publishes a Store release through CI. Change it only for an agreed release.
+- Every push to `main` publishes `<version>-dev.<run number>` to the Store's dev channel. To publish stable, push the tag `v<version>` on a matching commit in `main`, then raise `version` in a pull request. Keep `version` plain, without a `-` or `+` suffix.
 - Design for the R36S: a 640×480 screen, every action reachable with the handheld's buttons and sticks, and a physical keyboard as an alternative. `src/platform.c` and `scripts/session.sh` read `GIZLET_SWAP_AB` and `GIZLET_LANG`. Keep confirm and back following the Launcher's A/B setting.
 - Browser keeps no state and uses an ephemeral network session. Store anything added later that must persist, such as bookmarks, under `GIZLET_SAVE_DIR`.
 - Ship only code and assets the project may redistribute. The runtime comes from the dated Debian snapshot in `scripts/package.sh`. Keep its copyright notices in the package and follow the README's Redistribution section.

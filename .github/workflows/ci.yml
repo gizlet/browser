@@ -19,6 +19,12 @@ on:
         default: ''
         type: string
 
+# PR comments and dispatches may report main as their ref. Keep them out of
+# the main release's group. The build job below still coalesces runs per PR.
+concurrency:
+  group: store-ci-${{ (github.event_name == 'issue_comment' || inputs.pull_request_number != '') && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -58,6 +64,7 @@ jobs:
         with:
           ref: ${{ needs.start.outputs.head_sha || github.sha }}
           persist-credentials: false
+      - uses: gizlet/.github/.github/actions/version@latest
       - run: ./scripts/dev.sh test
       - name: Install packaging tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap mmdebstrap squashfs-tools debian-archive-keyring
@@ -78,12 +85,13 @@ jobs:
     needs: arm64
     if: >-
       !cancelled() && needs.arm64.result == 'success' && (
-        (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag'))
-        || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.pull_request_number == ''))
+        github.event_name == 'push'
+        || (github.event_name == 'workflow_dispatch' && inputs.pull_request_number == ''
+            && (github.ref_type == 'tag' || github.ref == 'refs/heads/main')))
     permissions:
       contents: write
       id-token: write
-    uses: gizlet/.github/.github/workflows/store-release.yml@latest
+    uses: gizlet/.github/.github/workflows/store-channels.yml@latest
     with:
       artifact-name: gizlet-browser-arm64
 

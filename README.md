@@ -47,11 +47,15 @@ The application code is in `src/`, the address screen is in `ui/`, and the ARM64
 
 ## Release
 
-Change `version` in `gizlet.toml` and merge to `main`. After the ARM64 build
-and smoke test pass, CI creates `v<version>`, publishes the GitHub Release,
-and waits for the Gizlet Store checks. Rerun the original CI run to retry a
-failed release. Pushing a matching tag or selecting it when dispatching CI
-also starts a release.
+Pull requests run the ARM64 build and smoke test. Every push to `main`,
+including documentation changes, publishes a GitHub pre-release tagged
+`v<version>-dev.<run number>` to the Gizlet Store's dev channel after those
+checks pass. To retry a failed development release, rerun the latest CI run
+for `main`.
+
+To publish a stable release, push the tag `v<version>` on a commit in `main`
+whose `gizlet.toml` declares that version. Then raise the last version number
+in a pull request so subsequent dev releases sort above the stable release.
 
 ## Redistribution
 
