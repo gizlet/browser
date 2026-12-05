@@ -17,7 +17,10 @@ case "$command" in
         if [ "$(id -u)" -eq 0 ]; then
             exec ./scripts/package.sh
         fi
-        exec sudo ./scripts/package.sh
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        ./scripts/build-device-input.sh "$work/device-input"
+        sudo ./scripts/package.sh --device-input "$work/device-input"
         ;;
     test)
         python=${PYTHON:-python3}
@@ -30,6 +33,11 @@ case "$command" in
         work=$(mktemp -d)
         trap 'rm -rf "$work"' EXIT
         "$python" scripts/manifest.py gizlet.toml "$work/manifest.json"
+        "$python" scripts/embed.py ui/start.html ui/overlay.js "$work/ui_assets.h"
+        if command -v cc >/dev/null 2>&1; then
+            cc -Wall -Wextra -Werror -std=c17 -I"$work" -fsyntax-only src/main.c
+            cc -Wall -Wextra -Werror -std=c17 -fsyntax-only src/launch.c
+        fi
         if command -v node >/dev/null 2>&1; then
             node --check ui/overlay.js
         else
