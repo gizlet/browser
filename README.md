@@ -51,7 +51,7 @@ The runtime is `runtime.sqfs`, declared as `rootfs` in `gizlet.toml` and therefo
 
 - **Gizlet OS that runs apps without root** mounts `runtime.sqfs` before it starts the app and sets `GIZLET_ROOTFS` to that mount. The entry builds the tree inside `unshare --user --map-root-user --mount --pid --fork`, as root of an unprivileged user namespace:
   - It binds the mounted image instead of mounting it.
-  - It binds host directories recursively and keeps their locked mount flags when it makes them read-only.
+  - It binds host directories recursively and makes each of them read-only with all its submounts (`ro=recursive`, util-linux 2.39 or newer), which keeps their locked mount flags.
   - It binds the host's `/proc` if a new one is refused.
   - The browser keeps the app's own user and its input, video, render and audio groups. It runs as UID 65534 of a nested user namespace without capabilities, so bubblewrap sandboxes web content as it does on the root path.
 - **Gizlet OS that runs apps as root** sets no `GIZLET_ROOTFS`. The entry loop-mounts `runtime.sqfs` itself and starts the browser with `setpriv` as UID 65534 with the device groups, as before. That OS ignores the `rootfs` field.

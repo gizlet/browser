@@ -41,20 +41,20 @@ bind_dir() {
     fi
 }
 
-# Makes the bind mount at $1 read-only with the flags in $2, keeping the
-# nosuid/nodev/noexec flags a user namespace may not clear.
+# Makes the bind mount at $1 read-only with the flags in $2. In the user
+# namespace the bind is recursive, so this applies them to every submount it
+# brought along, with mount_setattr(2) (util-linux 2.39 or newer). That only
+# adds flags, so the ones the host mounts have, locked here, stay set.
 remount_ro() {
-    flags=$2
     if [ -n "$rootfs" ]; then
-        for flag in $(findmnt -n -r -o VFS-OPTIONS -M "$1" | tr , ' '); do
-            case $flag in
-                nosuid | nodev | noexec)
-                    case ,$flags, in *,"$flag",*) ;; *) flags=$flags,$flag ;; esac
-                    ;;
-            esac
+        options=remount,bind,ro=recursive
+        for flag in $(printf '%s\n' "$2" | tr , ' '); do
+            options=$options,$flag=recursive
         done
+        mount -o "$options" "$1"
+    else
+        mount -o "remount,bind,ro,$2" "$1"
     fi
-    mount -o "remount,bind,ro,$flags" "$1"
 }
 
 mount -t tmpfs -o nosuid,mode=0755 tmpfs "$root/dev"
