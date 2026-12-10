@@ -491,7 +491,7 @@ static gboolean input_tick(gpointer data)
     Browser *browser = data;
     gint64 now_us = g_get_monotonic_time();
     gizlet_input_state state;
-    gizlet_input_read(browser->input, now_us / (double)G_USEC_PER_SEC, browser->keyboard ? 1 : 0, &state);
+    gizlet_input_read(browser->input, now_us / (double)G_USEC_PER_SEC, &state);
     apply_input_state(browser, &state, now_us);
     return G_SOURCE_CONTINUE;
 }
@@ -790,8 +790,7 @@ static gboolean smoke_check_input(void)
         return FALSE;
     }
     gizlet_input_state state;
-    gizlet_input_read(live, 0.0, 0, &state);
-    gizlet_input_read(live, 0.0, 1, &state);
+    gizlet_input_read(live, 0.0, &state);
     gizlet_input_free(live);
 
     int east = gizlet_input_position_index("east");
@@ -922,7 +921,7 @@ int browser_run(const char *page, const char *overlay_source, const char *addres
             return 1;
         }
         gizlet_input_state initial;
-        gizlet_input_read(browser.input, g_get_monotonic_time() / (double)G_USEC_PER_SEC, 0, &initial);
+        gizlet_input_read(browser.input, g_get_monotonic_time() / (double)G_USEC_PER_SEC, &initial);
         browser.buttons = initial.buttons;
     }
     webkit_web_context_register_uri_scheme(context, "gizlet", serve_start, &browser, NULL);

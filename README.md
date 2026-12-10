@@ -23,7 +23,7 @@ The top progress bar shows when a page loads. It briefly stays visible after fas
 | Right stick | Scroll | |
 | Hold FN | Return to Launcher | Return to Launcher |
 
-The keyboard has a row of `https://`, `www.`, `.com`, `.cn`, `/` and `:`, a symbol layer with the rest of ASCII, and a preview of the field being edited. Text that is not an address searches Bing. Handheld and controller buttons, sticks, and triggers are read through [`gizlet-device-input`](https://github.com/gizlet/device-input) (`v1.4.2`), following the Launcher's input mapping (`GIZLET_INPUT_CONFIG`), A/B setting (`GIZLET_SWAP_AB`), and language (`GIZLET_LANG`). A physical keyboard can type directly and use `Ctrl+L`, `Alt+Left`, `Alt+Right` and `F5`.
+The keyboard has a row of `https://`, `www.`, `.com`, `.cn`, `/` and `:`, a symbol layer with the rest of ASCII, and a preview of the field being edited. Text that is not an address searches Bing. Handheld and controller buttons, sticks, and triggers are read through [`gizlet-device-input`](https://github.com/gizlet/device-input) (`v2.0.0`), following the Launcher's input mapping (`GIZLET_INPUT_CONFIG`), A/B setting (`GIZLET_SWAP_AB`), and language (`GIZLET_LANG`). A physical keyboard can type directly and use `Ctrl+L`, `Alt+Left`, `Alt+Right` and `F5`.
 
 ## Build and install
 
@@ -32,10 +32,10 @@ The keyboard has a row of `https://`, `www.`, `.com`, `.cn`, `/` and `:`, a symb
 | Command | Does |
 | --- | --- |
 | `./scripts/dev.sh test` | Checks the scripts, generates `manifest.json` and embedded UI assets, checks the C entrypoints when a compiler is installed, and checks `ui/overlay.js` with Node.js when it is installed. Runs on any host with Python 3.11 or newer; set `PYTHON` to choose the interpreter. |
-| `./scripts/dev.sh package` | Builds `gizlet-device-input` (`v1.4.2`) and Browser, runs the headless smoke test, and writes the `.gzl` under `dist/`. `build` does the same. |
+| `./scripts/dev.sh package` | Builds `gizlet-device-input` (`v2.0.0`) and Browser, runs the headless smoke test, and writes the `.gzl` under `dist/`. `build` does the same. |
 | `./scripts/dev.sh run` | Not available: Browser runs only on Gizlet OS. |
 
-To package, use ARM64 Linux with sudo, and install `git`, Rust/Cargo 1.88 or newer, `mmdebstrap`, `squashfs-tools`, `debian-archive-keyring` and Python 3.11 or newer. The build compiles the pinned `gizlet/device-input` `v1.4.2` C ABI static library (`capi,evdev`) and uses a dated Debian snapshot for WPE 2.54.3 and the application runtime. It generates the package's `manifest.json` from [`gizlet.toml`](gizlet.toml), following the [Gizlet format](https://github.com/gizlet/gizlet/blob/main/docs/gizlet-toml.md).
+To package, use ARM64 Linux with sudo, and install `git`, Rust/Cargo 1.88 or newer, `mmdebstrap`, `squashfs-tools`, `debian-archive-keyring` and Python 3.11 or newer. The build compiles the pinned `gizlet/device-input` `v2.0.0` C ABI static library (`capi,evdev`) and uses a dated Debian snapshot for WPE 2.54.3 and the application runtime. It generates the package's `manifest.json` from [`gizlet.toml`](gizlet.toml), following the [Gizlet format](https://github.com/gizlet/gizlet/blob/main/docs/gizlet-toml.md).
 
 Copy the package to the device, then install it with `gizlet install /tmp/io.gizlet.browser-0.1.2-aarch64-unknown-linux-gnu-lite.gzl`. Open Browser in the Launcher.
 
