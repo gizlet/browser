@@ -25,7 +25,7 @@ Run these from the repository root. `./scripts/dev.sh test` must pass before eac
 ## Stack rules
 
 - Pin WPE and every runtime package through the snapshot date and engine version in `scripts/package.sh`, and pin `gizlet/device-input` by tag and commit in `scripts/build-device-input.sh`. Update the README when any pinned version changes.
-- Keep the sandbox. The entry runs the browser with an unprivileged UID in a private mount namespace, WebKit uses bubblewrap, and the shell denies permission requests. Media and WebRTC stay disabled until they are validated on a handheld.
+- Keep the sandbox. The entry runs the browser with an unprivileged UID in a private mount namespace, WebKit uses bubblewrap, and the shell denies permission requests. Keep both start paths in `scripts/start.sh` and `scripts/session.sh` working: as root (loop-mount `runtime.sqfs`, `setpriv` to 65534) and without root with `GIZLET_ROOTFS` (unprivileged user namespace, browser as UID 65534 of a nested one). `./scripts/dev.sh package` smoke-tests both. Media and WebRTC stay disabled until they are validated on a handheld.
 - `ui/overlay.js` runs in an isolated script world. Keep it there so pages cannot reach the keyboard or pointer.
 - Changes to the display, input, Launcher handoff, or memory limits need a check on an R36S in addition to the headless smoke test.
 

@@ -69,3 +69,4 @@ actions = { zh-CN = "重置缩放" }
 target = "aarch64-unknown-linux-gnu"
 tier = "lite"
 entry = "bin/launch"
+rootfs = "runtime.sqfs"
