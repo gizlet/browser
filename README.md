@@ -32,18 +32,31 @@ The keyboard has a row of `https://`, `www.`, `.com`, `.cn`, `/` and `:`, a symb
 | Command | Does |
 | --- | --- |
 | `./scripts/dev.sh test` | Checks the scripts, generates `manifest.json` and embedded UI assets, checks the C entrypoints when a compiler is installed, and checks `ui/overlay.js` with Node.js when it is installed. Runs on any host with Python 3.11 or newer; set `PYTHON` to choose the interpreter. |
-| `./scripts/dev.sh package` | Builds `gizlet-device-input` (`v2.0.0`) and Browser, runs the headless smoke test, and writes the `.gzl` under `dist/`. `build` does the same. |
+| `./scripts/dev.sh package` | Builds `gizlet-device-input` (`v2.0.0`) and Browser, runs the headless smoke test as root and again as UID 65534 with `GIZLET_ROOTFS`, and writes the `.gzl` under `dist/`. `build` does the same. |
 | `./scripts/dev.sh run` | Not available: Browser runs only on Gizlet OS. |
 
 To package, use ARM64 Linux with sudo, and install `git`, Rust/Cargo 1.88 or newer, `mmdebstrap`, `squashfs-tools`, `debian-archive-keyring` and Python 3.11 or newer. The build compiles the pinned `gizlet/device-input` `v2.0.0` C ABI static library (`capi,evdev`) and uses a dated Debian snapshot for WPE 2.54.3 and the application runtime. It generates the package's `manifest.json` from [`gizlet.toml`](gizlet.toml), following the [Gizlet format](https://github.com/gizlet/gizlet/blob/main/docs/gizlet-toml.md).
 
 Copy the package to the device, then install it with `gizlet install /tmp/io.gizlet.browser-0.1.2-aarch64-unknown-linux-gnu-lite.gzl`. Open Browser in the Launcher.
 
-The package carries its own read-only runtime with WPE, EGL/GBM and fonts. The entry mounts that runtime in a private mount namespace and starts the browser with an unprivileged UID. WebKit uses an ephemeral network session and Debian's bubblewrap sandbox. The address screen is bundled locally, and the shell denies permission requests. The first release has one tab, with media and WebRTC disabled.
+The package carries its own read-only runtime with WPE, EGL/GBM and fonts, which the entry starts the browser in, inside private mount and PID namespaces and with an unprivileged UID (see below). WebKit uses an ephemeral network session and Debian's bubblewrap sandbox. The address screen is bundled locally, and the shell denies permission requests. The first release has one tab, with media and WebRTC disabled.
 
 Browser sends an iPhone Safari user agent so sites can serve their mobile layout.
 
 The application code is in `src/`, the address screen is in `ui/`, and the ARM64 packaging and launch scripts are in `scripts/`. The overlay in `ui/overlay.js` runs in an isolated script world and draws the keyboard, pointer and load progress. Pages paint on the CPU (`WEBKIT_SKIA_ENABLE_CPU_RENDERING`), which held frame times steadier than Panfrost on the R36S, and web processes are capped at 420 MB. The headless test checks pointer movement and clicks, right-stick scrolling in four directions, typing into page and frame fields, and navigation across origins. The R36S display, handoff to Launcher and physical controls need device validation.
+
+## How it starts on Gizlet OS
+
+The runtime is `runtime.sqfs`, declared as `rootfs` in `gizlet.toml` and therefore named in `manifest.json`. `scripts/start.sh` and `scripts/session.sh` build the same tree on every Gizlet OS: the image at `/`, a new `/proc`, private `/dev`, `/tmp` and `/run`, a read-only `/sys`, and the display, input and udev directories. They then `pivot_root` into it.
+
+- **Gizlet OS that runs apps without root** mounts `runtime.sqfs` before it starts the app and sets `GIZLET_ROOTFS` to that mount. The entry builds the tree inside `unshare --user --map-root-user --mount --pid --fork`, as root of an unprivileged user namespace:
+  - It binds the mounted image instead of mounting it.
+  - It binds host directories recursively and keeps their locked mount flags when it makes them read-only.
+  - It binds the host's `/proc` if a new one is refused.
+  - The browser keeps the app's own user and its input, video, render and audio groups. It runs as UID 65534 of a nested user namespace without capabilities, so bubblewrap sandboxes web content as it does on the root path.
+- **Gizlet OS that runs apps as root** sets no `GIZLET_ROOTFS`. The entry loop-mounts `runtime.sqfs` itself and starts the browser with `setpriv` as UID 65534 with the device groups, as before. That OS ignores the `rootfs` field.
+
+Started without root and without `GIZLET_ROOTFS`, the entry stops with an error. The package step runs the headless smoke test both ways. For the second run it mounts the image at `/run/gizlet-rootfs/io.gizlet.browser` and starts the entry as UID 65534. It also checks that the entry refuses a user without `GIZLET_ROOTFS`.
 
 ## Release
 

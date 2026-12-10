@@ -80,4 +80,24 @@ install -m 0755 "$project/scripts/session.sh" "$app/bin/session"
 python3 "$project/scripts/manifest.py" "$project/gizlet.toml" "$app/manifest.json"
 mksquashfs "$runtime" "$app/runtime.sqfs" -comp zstd -noappend -no-progress
 "$app/bin/launch" --smoke
+
+# Gizlet OS that runs apps without root mounts the image itself and starts the
+# entry as the app's user with GIZLET_ROOTFS. Do the same with UID 65534, then
+# check that the entry refuses a user without GIZLET_ROOTFS.
+rootfs=/run/gizlet-rootfs/io.gizlet.browser
+mkdir -p "$rootfs"
+mount -t squashfs -o loop,ro,nodev,nosuid "$app/runtime.sqfs" "$rootfs"
+trap 'umount "$rootfs"; rm -rf "$build_dir"' EXIT
+chmod 755 "$build_dir"
+setpriv --reuid=65534 --regid=65534 --clear-groups \
+    env GIZLET_ROOTFS="$rootfs" "$app/bin/launch" --smoke
+if setpriv --reuid=65534 --regid=65534 --clear-groups \
+    env -u GIZLET_ROOTFS "$app/bin/launch" --smoke 2>"$build_dir/refused.err"; then
+    echo 'Browser started without root or GIZLET_ROOTFS.' >&2
+    exit 1
+fi
+grep -q GIZLET_ROOTFS "$build_dir/refused.err"
+umount "$rootfs"
+trap 'rm -rf "$build_dir"' EXIT
+
 python3 "$project/scripts/pack.py" "$app" "$project/dist"
