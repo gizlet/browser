@@ -19,8 +19,8 @@ fi
 
 out_dir=$1
 repo=https://github.com/gizlet/device-input.git
-tag=v2.0.0
-commit=3064680d63a1ab5577cecf3349faa5725e37b79e
+tag=v2.3.0
+commit=21745f43194d21d177cdaecaaefb7c94a329bd6a
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
